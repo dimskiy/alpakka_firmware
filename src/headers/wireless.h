@@ -13,6 +13,12 @@
 #define FAKE_PAIR_TIME_MS 2000
 #define WIRELESS_CONNECT_TIMEOUT_US 5000000 //5 sec
 #define WIRELESS_HEARBEAT_INTERVAL_US 1000000 //1 sec
+#define WIRELESS_DIAG_INTERVAL_US 2000000 //2 sec
+
+// Unused tail bytes in AT_HID payload carry a rolling sequence number.
+#define AT_HID_SEQ_MAGIC 0xA5
+#define AT_HID_SEQ_MAGIC_IDX 30
+#define AT_HID_SEQ_IDX 31
 
 void wireless_init();
 void wireless_controller_task();
@@ -22,5 +28,6 @@ void wireless_set_uart_data_mode(bool mode);
 void wireless_send_hid(uint8_t report_id, void *packet, uint8_t len);
 void wireless_send_webusb(Ctrl ctrl);
 void wireless_send_usb_protocol(Protocol protocol);
+void wireless_diag_record_loop_time(uint32_t used_us, bool overrun);
 
 bool is_wireless_connected();

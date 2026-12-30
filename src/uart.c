@@ -66,10 +66,18 @@ void uart_listen_serial_limited() {
 uint8_t rx_buffer[UART_RX_BUFFER_SIZE];
 static volatile uint16_t write_pos;
 static volatile uint16_t read_pos;
+static volatile uint32_t rx_overflow_count;
 
 void uart_rx_buffer_init() {
     write_pos = 0;
     read_pos = 0;
+    rx_overflow_count = 0;
+}
+
+uint32_t uart_rx_take_overflow_count() {
+    uint32_t count = rx_overflow_count;
+    rx_overflow_count = 0;
+    return count;
 }
 
 bool uart_rx_buffer_is_empty() {
@@ -95,7 +103,7 @@ void uart_rx_buffer_consume(uint16_t len) {
 
 bool uart_rx_buffer_putc(uint8_t byte) {
     if (uart_rx_buffer_is_full()) {
-        warn("UART: RX buffer full\n");
+        rx_overflow_count++;
         return false;
     }
     rx_buffer[write_pos] = byte;

@@ -264,6 +264,8 @@ void loop_run() {
         // Calculate used time.
         uint32_t used = time_us_32() - start;
         int32_t unused = CFG_TICK_INTERVAL_IN_US - (int32_t)used;
+        bool overrun = unused <= 0;
+        wireless_diag_record_loop_time(used, overrun);
         // Timing stats.
         if (logging_get_level() >= LOG_DEBUG) {
             static float average = 0;
@@ -278,7 +280,7 @@ void loop_run() {
         // Idling control.
         if (unused > 0) sleep_us((uint32_t)unused);
         else {
-            info("+");
+            if (device_mode != WIRELESS) info("+");
             sleep_us(0);  // Allow IRQ to take over even if the controller is overwhelmed.
         };
     }
