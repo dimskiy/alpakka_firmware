@@ -12,7 +12,7 @@
 
 #define FAKE_PAIR_TIME_MS 2000
 #define WIRELESS_CONNECT_TIMEOUT_US 5000000 //5 sec
-#define WIRELESS_HEARBEAT_INTERVAL_US 1000000 //1 sec
+#define WIRELESS_HEARBEAT_INTERVAL_US 250000 //250 ms
 #define WIRELESS_DIAG_INTERVAL_US 2000000 //2 sec
 
 // Unused tail bytes in AT_HID payload carry a rolling sequence number.
