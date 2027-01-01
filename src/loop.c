@@ -93,6 +93,7 @@ static void set_wireless() {
         led_show();
         // Prepare UART.
         wireless_set_uart_data_mode(true);
+        wireless_reset_connection();
     #endif
 }
 
@@ -202,7 +203,7 @@ void loop_controller_task() {
         i++;
         if ((!(i % CFG_TICK_FREQUENCY)) && usb_is_connected()) {
             set_wired();
-        } else if (!is_wireless_connected()) {
+        } else if (is_wireless_timed_out()) {
             info("Dormant mode requested by wireless disconnect\n");
             power_dormant();
         }

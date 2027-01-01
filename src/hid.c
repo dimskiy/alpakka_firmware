@@ -47,6 +47,7 @@ Flow diagram: docs/replay.md
 #include "config.h"
 #include "ctrl.h"
 #include "hid.h"
+#include "mouse_sync.h"
 #include "wireless.h"
 #include "profile.h"
 #include "xinput.h"
@@ -666,13 +667,6 @@ void hid_report_dongle(uint8_t report_id, uint8_t* payload) {
                 diag_other_usb_drops++;
             }
         }
-        if (report_id == REPORT_MOUSE) {
-            if (tud_hid_ready()) {
-                tud_hid_report(REPORT_MOUSE, payload, sizeof(MouseReport));
-            } else {
-                diag_mouse_usb_drops++;
-            }
-        }
         if (report_id == REPORT_GAMEPAD) {
             if (tud_hid_ready()) {
                 tud_hid_report(REPORT_GAMEPAD, payload, sizeof(GamepadReport));
@@ -685,6 +679,28 @@ void hid_report_dongle(uint8_t report_id, uint8_t* payload) {
                 diag_other_usb_drops++;
             }
         }
+    }
+}
+
+// Movement received wirelessly, waiting for the USB endpoint to be free.
+static MousePending mouse_pending = {0,};
+
+void hid_dongle_mouse_add(MouseReport move) {
+    if (!mouse_pending_add(&mouse_pending, move)) diag_mouse_usb_drops++;
+    hid_dongle_mouse_flush();
+}
+
+void hid_dongle_mouse_flush() {
+    if (mouse_pending.count == 0) return;
+    tud_task();
+    if (!tud_ready()) {
+        mouse_pending.count = 0;  // Do not accumulate while the host is away.
+        return;
+    }
+    if (!tud_hid_ready()) return;
+    MouseReport report;
+    if (mouse_pending_pop(&mouse_pending, &report)) {
+        tud_hid_report(REPORT_MOUSE, &report, sizeof(report));
     }
 }
 

@@ -11,7 +11,8 @@
 #define BATTERY_CAPACITY (BATTERY_MAX - BATTERY_MIN)
 
 #define FAKE_PAIR_TIME_MS 2000
-#define WIRELESS_CONNECT_TIMEOUT_US 5000000 //5 sec
+#define WIRELESS_LOST_TIMEOUT_US 5000000 //5 sec, after being connected.
+#define WIRELESS_SEARCH_TIMEOUT_US 10000000 //10 sec, if never connected.
 #define WIRELESS_HEARBEAT_INTERVAL_US 250000 //250 ms
 #define WIRELESS_DIAG_INTERVAL_US 2000000 //2 sec
 
@@ -30,4 +31,5 @@ void wireless_send_webusb(Ctrl ctrl);
 void wireless_send_usb_protocol(Protocol protocol);
 void wireless_diag_record_loop_time(uint32_t used_us, bool overrun);
 
-bool is_wireless_connected();
+void wireless_reset_connection();
+bool is_wireless_timed_out();

@@ -9,6 +9,7 @@
 #include "config.h"
 #include "pin.h"
 #include "hid.h"
+#include "mouse_sync.h"
 #include "loop.h"
 #include "logging.h"
 #include "common.h"
@@ -19,7 +20,11 @@
 
 static bool uart_data_mode = false;
 
+static MouseSync mouse_sync = {0,};  // Controller: Totals of the movement sent.
+static MouseReceiver mouse_receiver = {0,};  // Dongle: Last totals received.
+
 uint32_t heartbeat_received_time = 0, heartbeat_sent_time = 0;
+static bool heartbeat_received = false;  // Any heartbeat since wireless mode started.
 
 // Wireless diagnostics state.
 static uint8_t diag_hid_tx_seq = 0;
@@ -150,6 +155,10 @@ void wireless_init() {
 void wireless_send_hid(uint8_t report_id, void *payload, uint8_t len) {
     uint8_t message[AT_HEADER_LEN+AT_HID_LEN] = {UART_CONTROL_BYTES, AT_HID, report_id,};
     memcpy(&message[AT_HEADER_LEN+1], payload, len);
+    if (report_id == REPORT_MOUSE) {
+        mouse_sync_add(&mouse_sync, (MouseReport*)payload);
+        memcpy(&message[AT_HEADER_LEN+MOUSE_SYNC_IDX], &mouse_sync, sizeof(mouse_sync));
+    }
     if (len <= AT_HID_SEQ_MAGIC_IDX - 1) {
         message[AT_HEADER_LEN + AT_HID_SEQ_MAGIC_IDX] = AT_HID_SEQ_MAGIC;
         message[AT_HEADER_LEN + AT_HID_SEQ_IDX] = diag_hid_tx_seq++;
@@ -239,7 +248,11 @@ void wireless_uart_commands() {
                         }
                     }
                 #endif
-                hid_report_dongle(payload[0], &payload[1]);
+                if (payload[0] == REPORT_MOUSE) {
+                    hid_dongle_mouse_add(mouse_sync_receive(&mouse_receiver, payload, time_us_32()));
+                } else {
+                    hid_report_dongle(payload[0], &payload[1]);
+                }
                 i = 0;
                 command = 0;
             }
@@ -286,11 +299,12 @@ void wireless_uart_commands() {
             else if (command==AT_HEARTBEAT && i==AT_HEADER_LEN+AT_HEARTBEAT_LEN) {
                 #ifdef DEVICE_ALPAKKA_V1
                     uint32_t now = time_us_32();
-                    if (heartbeat_received_time != 0) {
+                    if (heartbeat_received) {
                         uint32_t hb_gap_ms = (uint32_t)(now - heartbeat_received_time) / 1000;
                         if (hb_gap_ms > diag_hb_max_gap_ms) diag_hb_max_gap_ms = hb_gap_ms;
                     }
                     heartbeat_received_time = now;
+                    heartbeat_received = true;
                 #endif
                 i = 0;
                 command = 0;
@@ -326,9 +340,19 @@ void wireless_dongle_task() {
     // led_task();
     wireless_dongle_heartbeat_task();
     wireless_uart_commands();
+    hid_dongle_mouse_flush();
     wireless_diag_report();
 }
 
-bool is_wireless_connected() {
-    return time_us_32() - heartbeat_received_time <= WIRELESS_CONNECT_TIMEOUT_US;
+// Forget any previous connection, called when the wireless mode starts.
+void wireless_reset_connection() {
+    heartbeat_received = false;
+    heartbeat_received_time = time_us_32();
+}
+
+// No heartbeat for too long. There is more time to find the dongle for the first
+// time (counting from the start of the wireless mode) than to recover it.
+bool is_wireless_timed_out() {
+    uint32_t timeout = heartbeat_received ? WIRELESS_LOST_TIMEOUT_US : WIRELESS_SEARCH_TIMEOUT_US;
+    return time_us_32() - heartbeat_received_time > timeout;
 }
