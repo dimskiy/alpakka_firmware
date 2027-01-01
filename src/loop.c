@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <pico/stdlib.h>
 #include <pico/time.h>
+#include <hardware/watchdog.h>
 #include <tusb.h>
 #include "loop.h"
 #include "config.h"
@@ -79,7 +80,12 @@ static void title(char *label) {
 
 static void set_wired() {
     info("LOOP: Wired\n");
-    if (device_mode != WIRED) power_restart();
+    if (device_mode != WIRED) {
+        // After the restart give the USB host enough time to connect again,
+        // otherwise it would go back to wireless, find the USB, and restart forever.
+        watchdog_hw->scratch[USB_FOUND_SCRATCH_IDX] = true;
+        power_restart();
+    }
     device_mode = WIRED;
 }
 
@@ -133,7 +139,9 @@ void loop_controller_init() {
     title(LABEL_CONTROLLER);
     config_init();
     tusb_init();
-    bool usb = usb_wait_for_init(USB_WAIT_FOR_INIT_MS);
+    bool usb_found = watchdog_hw->scratch[USB_FOUND_SCRATCH_IDX];
+    watchdog_hw->scratch[USB_FOUND_SCRATCH_IDX] = false;
+    bool usb = usb_wait_for_init(usb_found ? USB_WAIT_AFTER_WIRELESS_MS : USB_WAIT_FOR_INIT_MS);
     // wait_for_system_clock();
     bus_init();
     hid_init();
@@ -198,10 +206,12 @@ void loop_controller_task() {
     }
     if (device_mode == WIRELESS) {
         wireless_controller_task();
-        // Switch to wired if USB is connected (check once per second).
+        // Keep answering the USB host, so the connection can be completed.
+        tud_task();
+        // Switch to wired if USB is ready (check once per second).
         static uint16_t i = 0;
         i++;
-        if ((!(i % CFG_TICK_FREQUENCY)) && usb_is_connected()) {
+        if ((!(i % CFG_TICK_FREQUENCY)) && tud_ready()) {
             set_wired();
         } else if (is_wireless_timed_out()) {
             info("Dormant mode requested by wireless disconnect\n");

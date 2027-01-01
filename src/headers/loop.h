@@ -8,6 +8,8 @@
 #define LABEL_CONTROLLER "Alpakka controller"
 #define LABEL_DONGLE     "Wireless dongle   "
 #define USB_WAIT_FOR_INIT_MS 1000  // 1 second.
+#define USB_WAIT_AFTER_WIRELESS_MS 5000  // 5 seconds, when restarted because USB was found.
+#define USB_FOUND_SCRATCH_IDX 2  // Watchdog register, keeps its value after a restart.
 #define USB_DONGLE_CHECK_US 2000000  // 2 seconds.
 
 #if defined DEVICE_ALPAKKA_V1
