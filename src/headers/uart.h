@@ -41,6 +41,5 @@ uint8_t uart_rx_buffer_peekc();
 void uart_rx_buffer_get(uint8_t *dest, uint16_t len);
 bool uart_rx_buffer_match(uint8_t *pattern, uint8_t len);
 void uart_rx_irq_callback();
-uint32_t uart_rx_take_overflow_count();
 
 

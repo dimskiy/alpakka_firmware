@@ -351,4 +351,3 @@ typedef struct __packed _GamepadReport {
 } GamepadReport;
 
 void hid_report_dongle(uint8_t report_id, uint8_t* payload);
-void hid_diag_take_usb_drops(uint32_t *mouse_drops, uint32_t *other_drops);

@@ -90,17 +90,6 @@ static bool report_was_sent[4] = {false,};  // Prevent replay if no report was e
 static uint8_t cycles_without_reporting[4] = {0,};  // Cycles since the last report.
 static uint8_t replayed_ntimes[4] = {0,};  // How many times the last report was replayed.
 
-// Diagnostics counters (dongle USB endpoint busy drops).
-static uint32_t diag_mouse_usb_drops = 0;
-static uint32_t diag_other_usb_drops = 0;
-
-void hid_diag_take_usb_drops(uint32_t *mouse_drops, uint32_t *other_drops) {
-    *mouse_drops = diag_mouse_usb_drops;
-    *other_drops = diag_other_usb_drops;
-    diag_mouse_usb_drops = 0;
-    diag_other_usb_drops = 0;
-}
-
 void hid_set_allow_communication(bool value) {
     hid_allow_communication = value;
 }
@@ -663,21 +652,15 @@ void hid_report_dongle(uint8_t report_id, uint8_t* payload) {
         if (report_id == REPORT_KEYBOARD) {
             if (tud_hid_ready()) {
                 tud_hid_report(REPORT_KEYBOARD, payload, sizeof(KeyboardReport));
-            } else {
-                diag_other_usb_drops++;
             }
         }
         if (report_id == REPORT_GAMEPAD) {
             if (tud_hid_ready()) {
                 tud_hid_report(REPORT_GAMEPAD, payload, sizeof(GamepadReport));
-            } else {
-                diag_other_usb_drops++;
             }
         }
         if (report_id == REPORT_XINPUT) {
-            if (!xinput_send_report((XInputReport*)payload)) {
-                diag_other_usb_drops++;
-            }
+            xinput_send_report((XInputReport*)payload);
         }
     }
 }
@@ -686,7 +669,7 @@ void hid_report_dongle(uint8_t report_id, uint8_t* payload) {
 static MousePending mouse_pending = {0,};
 
 void hid_dongle_mouse_add(MouseReport move) {
-    if (!mouse_pending_add(&mouse_pending, move)) diag_mouse_usb_drops++;
+    mouse_pending_add(&mouse_pending, move);
     hid_dongle_mouse_flush();
 }
 

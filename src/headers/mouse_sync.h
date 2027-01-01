@@ -65,24 +65,21 @@ static inline MouseReport mouse_sync_receive(
     return move;
 }
 
-// Dongle: Queue movement for USB. Returns false if a button change was merged.
-static inline bool mouse_pending_add(MousePending *pending, MouseReport move) {
-    bool ok = true;
+// Dongle: Queue movement for USB.
+static inline void mouse_pending_add(MousePending *pending, MouseReport move) {
     if (pending->count > 0) {
         MouseReport *tail = &pending->moves[pending->count - 1];
         bool full = pending->count == MOUSE_PENDING_LEN;
         if (tail->buttons == move.buttons || full) {
-            ok = tail->buttons == move.buttons;
             tail->buttons = move.buttons;
             tail->x += move.x;
             tail->y += move.y;
             tail->scroll += move.scroll;
             tail->pan += move.pan;
-            return ok;
+            return;
         }
     }
     pending->moves[pending->count++] = move;
-    return ok;
 }
 
 // Dongle: Extract next USB report.

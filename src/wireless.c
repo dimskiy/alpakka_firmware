@@ -33,90 +33,20 @@ static uint8_t diag_hid_tx_seq = 0;
     static uint8_t diag_last_hid_seq = 0;
     static uint32_t diag_hid_rx_ok = 0;
     static uint32_t diag_hid_rx_lost = 0;
-    static uint32_t diag_hid_rx_ooo = 0;
-    static uint32_t diag_mouse_last_move_us = 0;
-    static uint32_t diag_mouse_max_gap_ms = 0;
+    static uint32_t diag_last_report_us = 0;
 #endif
-#ifdef DEVICE_ALPAKKA_V1
-    static uint32_t diag_hb_max_gap_ms = 0;
-#endif
-static uint32_t diag_uart_unknown_at = 0;
-static uint32_t diag_uart_sync_resets = 0;
-static uint32_t diag_loop_overruns = 0;
-static uint32_t diag_loop_max_used_us = 0;
-static uint32_t diag_last_report_us = 0;
 
-void wireless_diag_record_loop_time(uint32_t used_us, bool overrun) {
-    if (used_us > diag_loop_max_used_us) diag_loop_max_used_us = used_us;
-    if (overrun) diag_loop_overruns++;
-}
-
+// Dongle: Log the packets lost over the air.
 static void wireless_diag_report() {
-    uint32_t now = time_us_32();
-    if (diag_last_report_us == 0) {
-        diag_last_report_us = now;
-        return;
-    }
-    if ((uint32_t)(now - diag_last_report_us) < WIRELESS_DIAG_INTERVAL_US) return;
-    diag_last_report_us = now;
-
-    uint32_t uart_ovf = uart_rx_take_overflow_count();
-    uint32_t uart_unk = diag_uart_unknown_at;
-    uint32_t uart_syn = diag_uart_sync_resets;
-    uint32_t loop_ovf = diag_loop_overruns;
-    uint32_t loop_max = diag_loop_max_used_us;
-    diag_uart_unknown_at = 0;
-    diag_uart_sync_resets = 0;
-    diag_loop_overruns = 0;
-    diag_loop_max_used_us = 0;
-
     #ifdef DEVICE_DONGLE
-        uint32_t mouse_drop = 0;
-        uint32_t other_drop = 0;
-        hid_diag_take_usb_drops(&mouse_drop, &other_drop);
-        uint32_t ok = diag_hid_rx_ok;
-        uint32_t lost = diag_hid_rx_lost;
-        uint32_t ooo = diag_hid_rx_ooo;
-        uint32_t mgap = diag_mouse_max_gap_ms;
+        uint32_t now = time_us_32();
+        if ((uint32_t)(now - diag_last_report_us) < WIRELESS_DIAG_INTERVAL_US) return;
+        diag_last_report_us = now;
+        if (diag_hid_rx_lost || logging_has_mask(LOG_WIRELESS)) {
+            info("RF-D: ok=%lu lost=%lu\n", diag_hid_rx_ok, diag_hid_rx_lost);
+        }
         diag_hid_rx_ok = 0;
         diag_hid_rx_lost = 0;
-        diag_hid_rx_ooo = 0;
-        diag_mouse_max_gap_ms = 0;
-
-        bool has_issue = (
-            lost || ooo || mouse_drop || other_drop ||
-            uart_ovf || uart_unk || uart_syn || loop_ovf
-        );
-        if (has_issue || logging_has_mask(LOG_WIRELESS)) {
-            info(
-                "RF-D: ok=%lu lost=%lu ooo=%lu uD=%lu/%lu mg=%lums lO=%lu\n",
-                ok, lost, ooo, mouse_drop, other_drop, mgap, loop_ovf
-            );
-            if (uart_ovf || uart_unk || uart_syn || loop_ovf) {
-                info(
-                    "UART-D: ovf=%lu unk=%lu syn=%lu lMax=%luus\n",
-                    uart_ovf, uart_unk, uart_syn, loop_max
-                );
-            }
-        }
-    #elif defined DEVICE_ALPAKKA_V1
-        uint32_t hb_gap = diag_hb_max_gap_ms;
-        diag_hb_max_gap_ms = 0;
-        bool has_issue = (
-            uart_ovf || uart_unk || uart_syn || loop_ovf || hb_gap >= 1500
-        );
-        if (has_issue || logging_has_mask(LOG_WIRELESS)) {
-            info(
-                "RF-C: hbG=%lums ovf=%lu unk=%lu syn=%lu lO=%lu/%luus\n",
-                hb_gap, uart_ovf, uart_unk, uart_syn, loop_ovf, loop_max
-            );
-        }
-    #else
-        (void)uart_ovf;
-        (void)uart_unk;
-        (void)uart_syn;
-        (void)loop_ovf;
-        (void)loop_max;
     #endif
 }
 
@@ -194,7 +124,6 @@ void wireless_uart_commands() {
             ) {
                 i += 1;
             } else {
-                if (i > 0) diag_uart_sync_resets++;
                 i = 0;
                 // Redirect to RP2040 uart log.
                 info("%c", c);
@@ -207,7 +136,6 @@ void wireless_uart_commands() {
                 i += 1;
             } else {
                 i = 0;
-                diag_uart_unknown_at++;
                 warn("UART: AT command unknown %i\n", c);
             }
         }
@@ -218,7 +146,6 @@ void wireless_uart_commands() {
             // Payload complete.
             if (command==AT_HID && i==AT_HEADER_LEN+AT_HID_LEN) {
                 #ifdef DEVICE_DONGLE
-                    uint32_t now = time_us_32();
                     diag_hid_rx_ok++;
                     if (payload[AT_HID_SEQ_MAGIC_IDX] == AT_HID_SEQ_MAGIC) {
                         uint8_t seq = payload[AT_HID_SEQ_IDX];
@@ -227,24 +154,10 @@ void wireless_uart_commands() {
                             diag_last_hid_seq = seq;
                         } else {
                             uint8_t delta = (uint8_t)(seq - diag_last_hid_seq);
-                            if (delta == 0 || delta > 128) {
-                                diag_hid_rx_ooo++;
-                            } else {
-                                if (delta > 1) diag_hid_rx_lost += (delta - 1);
+                            if (delta >= 1 && delta <= 128) {
+                                diag_hid_rx_lost += (delta - 1);
                                 diag_last_hid_seq = seq;
                             }
-                        }
-                    }
-                    if (payload[0] == REPORT_MOUSE) {
-                        const MouseReport *mr = (const MouseReport*)&payload[1];
-                        if (mr->x != 0 || mr->y != 0) {
-                            if (diag_mouse_last_move_us != 0) {
-                                uint32_t gap_ms = (uint32_t)(now - diag_mouse_last_move_us) / 1000;
-                                if (gap_ms < 250 && gap_ms > diag_mouse_max_gap_ms) {
-                                    diag_mouse_max_gap_ms = gap_ms;
-                                }
-                            }
-                            diag_mouse_last_move_us = now;
                         }
                     }
                 #endif
@@ -298,12 +211,7 @@ void wireless_uart_commands() {
             }
             else if (command==AT_HEARTBEAT && i==AT_HEADER_LEN+AT_HEARTBEAT_LEN) {
                 #ifdef DEVICE_ALPAKKA_V1
-                    uint32_t now = time_us_32();
-                    if (heartbeat_received) {
-                        uint32_t hb_gap_ms = (uint32_t)(now - heartbeat_received_time) / 1000;
-                        if (hb_gap_ms > diag_hb_max_gap_ms) diag_hb_max_gap_ms = hb_gap_ms;
-                    }
-                    heartbeat_received_time = now;
+                    heartbeat_received_time = time_us_32();
                     heartbeat_received = true;
                 #endif
                 i = 0;
@@ -333,7 +241,6 @@ void wireless_dongle_heartbeat_task() {
 void wireless_controller_task() {
     hid_report_wireless();
     wireless_uart_commands();
-    wireless_diag_report();
 }
 
 void wireless_dongle_task() {

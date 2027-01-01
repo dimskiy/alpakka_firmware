@@ -29,7 +29,6 @@ void wireless_set_uart_data_mode(bool mode);
 void wireless_send_hid(uint8_t report_id, void *packet, uint8_t len);
 void wireless_send_webusb(Ctrl ctrl);
 void wireless_send_usb_protocol(Protocol protocol);
-void wireless_diag_record_loop_time(uint32_t used_us, bool overrun);
 
 void wireless_reset_connection();
 bool is_wireless_timed_out();
